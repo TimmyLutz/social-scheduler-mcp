@@ -12,6 +12,12 @@ Du sagst Claude zum Beispiel:
 
 > «Plane dieses Video als Instagram-Reel, Facebook-Reel und YouTube-Short für Freitag 18:00 mit der Caption ‹Wochenende! 🎉 #fun›.»
 
+<p align="center"><img src="docs/images/1-post-planen.png" width="760" alt="Mockup: Post per Chat planen"></p>
+
+<p align="center"><img src="docs/images/2-wochenuebersicht.png" width="760" alt="Mockup: Wochenübersicht geplanter Posts"></p>
+
+<sub>Die Bilder sind Illustrationen (Mockups), keine echten Screenshots.</sub>
+
 Claude ruft dann die Tools dieses Servers auf:
 
 | Tool | Zweck |
@@ -135,6 +141,9 @@ Healthcheck: `GET /health`
 ### Claude.ai / Claude Desktop als «Custom Connector» (remote)
 
 **Einstellungen → Connectors → Custom Connector hinzufügen**, URL:
+
+<p align="center"><img src="docs/images/3-connector-einrichten.png" width="680" alt="Mockup: Custom Connector hinzufügen"></p>
+
 
 ```
 https://social.deinedomain.ch/mcp/<MCP_AUTH_TOKEN>
