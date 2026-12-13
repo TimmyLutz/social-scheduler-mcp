@@ -13,7 +13,7 @@ import type { PostContent, PublishResult } from "../types.js";
 
 let cachedToken: { token: string; expiresAt: number } | undefined;
 
-async function accessToken(): Promise<string> {
+export async function youtubeAccessToken(): Promise<string> {
   if (!youtubeConfigured()) {
     throw new Error("YouTube ist nicht konfiguriert (YOUTUBE_CLIENT_ID / _SECRET / _REFRESH_TOKEN fehlen).");
   }
@@ -44,7 +44,7 @@ export async function publishYouTube(
   content: PostContent,
   opts: YouTubeOptions = {},
 ): Promise<PublishResult> {
-  const token = await accessToken();
+  const token = await youtubeAccessToken();
   const media = resolveMedia(content.mediaUrl, content.mediaType);
   if (media.kind !== "video") throw new Error("YouTube benötigt ein Video");
 
@@ -108,7 +108,7 @@ export async function publishYouTube(
 }
 
 export async function youtubeStatus(): Promise<Record<string, unknown>> {
-  const token = await accessToken();
+  const token = await youtubeAccessToken();
   const res = await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true", {
     headers: { Authorization: `Bearer ${token}` },
   });

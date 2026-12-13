@@ -18,6 +18,8 @@ if (!clientId || !clientSecret) {
 
 const SCOPES = [
   "https://www.googleapis.com/auth/youtube.upload",
+  // needed to read and reply to comments
+  "https://www.googleapis.com/auth/youtube.force-ssl",
   "https://www.googleapis.com/auth/youtube.readonly",
 ];
 const state = randomBytes(16).toString("hex");

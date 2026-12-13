@@ -1,8 +1,10 @@
 # social-scheduler-mcp
 
-**Ein MCP-Server (Claude-Connector), der Instagram-Reels und -Stories, Facebook-Reels und -Stories sowie YouTube-Shorts veröffentlicht, sofort oder zu einem geplanten Zeitpunkt.**
+**Ein MCP-Server (Claude-Connector) für Social Media: Er veröffentlicht und plant Instagram-Reels und -Stories, Facebook-Reels und -Stories, YouTube-Shorts, TikTok- und LinkedIn-Videos. Dazu liefert er Statistiken und die besten Posting-Zeiten, verwaltet Kommentare, bereitet Videos auf (9:16, Kürzen, Untertitel) und erzeugt auf Wunsch KI-Videos.**
 
-*English summary: An MCP server / Claude custom connector to publish and schedule Instagram Reels & Stories, Facebook Page Reels & Stories and YouTube Shorts via the official Meta Graph API and YouTube Data API v3. Runs remotely (Streamable HTTP) or locally (stdio). Scheduling uses a built-in persistent job queue.*
+*English summary: An MCP server / Claude custom connector to publish and schedule content on Instagram, Facebook, YouTube, TikTok and LinkedIn via their official APIs, with analytics, best-time analysis, comment management, ffmpeg video preparation, Whisper subtitles and optional AI video generation (bring your own API keys). Runs remotely (Streamable HTTP) or locally (stdio).*
+
+> 🚀 **Schnellstart mit Claude:** Gib Claude (z.B. in Claude Code) einfach den Link zu diesem Repo und sag «Richte das für mich ein». Claude folgt der Anleitung in [`CLAUDE.md`](CLAUDE.md), installiert und prüft alles und führt dich durch die Schritte, die deinen eigenen Login brauchen.
 
 ---
 
@@ -20,18 +22,35 @@ Du sagst Claude zum Beispiel:
 
 Claude ruft dann die Tools dieses Servers auf:
 
-| Tool | Zweck |
-|---|---|
-| `account_status` | Prüft die Verbindung zu Instagram, Facebook und YouTube sowie das Instagram-Postinglimit |
-| `publish_now` | Veröffentlicht sofort auf einem oder mehreren Zielen |
-| `schedule_post` | Plant einen Post (ein Medium, mehrere Ziele = Cross-Posting) |
-| `list_scheduled` | Zeigt geplante, veröffentlichte oder fehlgeschlagene Posts |
-| `reschedule_post` | Verschiebt einen Post oder ändert die Caption bzw. das Medium |
-| `cancel_scheduled` | Bricht einen geplanten Post oder eine ganze Gruppe ab |
-| `run_scheduler_now` | Verarbeitet fällige Posts sofort |
-| `list_media` | Listet hochgeladene Dateien auf dem Server (`media://…`) |
+| Bereich | Tool | Zweck |
+|---|---|---|
+| Konto | `account_status` | Prüft alle Verbindungen und das Instagram-Postinglimit |
+| Posten | `publish_now` | Veröffentlicht sofort auf einem oder mehreren Zielen |
+| | `schedule_post` | Plant einen Post (ein Medium, mehrere Ziele = Cross-Posting) |
+| | `list_scheduled` | Zeigt geplante, veröffentlichte oder fehlgeschlagene Posts |
+| | `reschedule_post` | Verschiebt einen Post oder ändert die Caption bzw. das Medium |
+| | `cancel_scheduled` | Bricht einen geplanten Post oder eine ganze Gruppe ab |
+| | `run_scheduler_now` | Verarbeitet fällige Posts sofort |
+| Statistiken | `get_analytics` | Aufrufe, Reichweite, Likes, Kommentare, Shares und Saves der letzten Posts sowie Konto-Kennzahlen |
+| | `best_posting_times` | Zeigt, an welchen Wochentagen und Uhrzeiten deine Posts am besten laufen |
+| Kommentare | `list_comments` | Holt (unbeantwortete) Kommentare von Instagram, Facebook und YouTube |
+| | `reply_to_comment` | Antwortet auf einen Kommentar, **erst nach deiner Freigabe** |
+| | `hide_comment` | Blendet einen Kommentar aus oder wieder ein (Instagram/Facebook) |
+| Medien | `list_media` | Listet Dateien auf dem Server (`media://…`) |
+| | `inspect_media` | Prüft Dauer, Format und Codec und ob die Datei für Reels, Stories, Shorts usw. passt |
+| | `prepare_video` | Wandelt in 9:16, 1:1, 4:5 oder 16:9 um (zuschneiden oder mit unscharfem Hintergrund), kürzt, normalisiert den Ton und brennt Untertitel ein |
+| | `generate_subtitles` | Erzeugt SRT-Untertitel aus der Tonspur (Whisper-kompatible API) |
+| | `write_subtitles` | Speichert korrigierte oder übersetzte Untertitel |
+| KI-Video | `generate_video` | Erzeugt ein KI-Video aus einer Beschreibung (nur mit eigenem API-Key sichtbar) |
+| | `video_job_status` | Status der KI-Videoerzeugung |
 
-**Ziele (`targets`):** `instagram_reel`, `instagram_story`, `instagram_image`, `facebook_reel`, `facebook_story`, `facebook_photo`, `youtube_short`, `youtube_video`
+**Ziele (`targets`):** `instagram_reel`, `instagram_story`, `instagram_image`, `facebook_reel`, `facebook_story`, `facebook_photo`, `youtube_short`, `youtube_video`, `tiktok_video`, `linkedin_video`, `linkedin_image`
+
+<p align="center"><img src="docs/images/4-statistiken.png" width="760" alt="Mockup: Statistiken und beste Posting-Zeiten"></p>
+
+<p align="center"><img src="docs/images/5-kommentare.png" width="760" alt="Mockup: Kommentare beantworten"></p>
+
+<p align="center"><img src="docs/images/6-video-aufbereiten.png" width="760" alt="Mockup: Video aufbereiten und KI-Video"></p>
 
 ### Wie funktioniert die Planung?
 
@@ -51,8 +70,12 @@ Die Instagram-API kann Posts nicht selbst planen. Deshalb hat dieser Server eine
 | **Instagram** | **Business- oder Creator-Konto**, verknüpft mit einer Facebook-Seite (bei Facebook-Login) | 100 API-Posts pro 24 h; Medien müssen über eine **öffentliche URL** erreichbar sein; Container verfallen nach 24 h; Stories haben über die API keine Caption |
 | **Facebook** | Eine **Facebook-Seite** (kein Privatprofil), auf der du Inhalte erstellen darfst | Reels 3–90 s, 9:16; Stories max. 60 s, Fotos max. 10 MB; 30 Reels-Posts pro 24 h |
 | **YouTube** | YouTube-Kanal und ein Google-Cloud-Projekt | `videos.insert` hat ein eigenes Kontingent (laut aktueller Doku 100 Uploads/Tag); Shorts sind vertikale Videos bis 3 min |
+| **TikTok** | Eigene App auf developers.tiktok.com mit «Content Posting API» | **Ohne App-Audit durch TikTok sind nur private Posts (`SELF_ONLY`) möglich.** Für öffentliche Posts musst du ein Audit beantragen. Max. 6 Anfragen/min pro Nutzer |
+| **LinkedIn** | Eigene App auf linkedin.com/developers mit «Share on LinkedIn» | Posts auf dem eigenen Profil. Für Unternehmensseiten braucht es die «Community Management API» (Freigabe durch LinkedIn). Token gilt 60 Tage |
 
-Quellen: [Instagram Content Publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing/), [Facebook Reels Publishing](https://developers.facebook.com/docs/video-api/guides/reels-publishing), [Facebook Page Stories](https://developers.facebook.com/docs/page-stories-api), [YouTube videos.insert](https://developers.google.com/youtube/v3/docs/videos/insert), [YouTube Quota](https://developers.google.com/youtube/v3/determine_quota_cost)
+Kommentare: Instagram, Facebook und YouTube. TikTok und LinkedIn bieten normalen Apps keine Kommentarverwaltung an. Statistiken: Instagram, Facebook, YouTube und TikTok.
+
+Quellen: [TikTok Content Posting API](https://developers.tiktok.com/doc/content-posting-api-reference-direct-post), [LinkedIn Posts API](https://learn.microsoft.com/linkedin/marketing/community-management/shares/posts-api), [Instagram Content Publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing/), [Facebook Reels Publishing](https://developers.facebook.com/docs/video-api/guides/reels-publishing), [Facebook Page Stories](https://developers.facebook.com/docs/page-stories-api), [YouTube videos.insert](https://developers.google.com/youtube/v3/docs/videos/insert), [YouTube Quota](https://developers.google.com/youtube/v3/determine_quota_cost)
 
 > ℹ️ Private Instagram-Konten und normale Facebook-Profile werden von den offiziellen APIs **nicht** unterstützt.
 
@@ -80,6 +103,8 @@ Empfohlenes Format: MP4 (H.264/AAC), 9:16, 1080×1920, für Stories max. 60 s.
 4. Öffne den [Graph API Explorer](https://developers.facebook.com/tools/explorer/), wähle deine App und erzeuge einen **User-Token** mit diesen Berechtigungen:
    - `pages_show_list`, `pages_read_engagement`, `pages_manage_posts`
    - `instagram_basic`, `instagram_content_publish`
+   - für Statistiken: `instagram_manage_insights`, `read_insights`
+   - für Kommentare: `instagram_manage_comments`, `pages_manage_engagement`, `pages_read_user_content`
    - optional `business_management`
 5. Langfristige Tokens erzeugen:
    ```bash
@@ -104,6 +129,41 @@ Empfohlenes Format: MP4 (H.264/AAC), 9:16, 1080×1920, für Stories max. 60 s.
    YOUTUBE_CLIENT_ID=... YOUTUBE_CLIENT_SECRET=... npm run auth:youtube
    ```
    URL öffnen, mit dem YouTube-Konto anmelden. Danach `YOUTUBE_REFRESH_TOKEN` kopieren.
+   Das Skript fragt auch die Berechtigung zum Lesen und Beantworten von Kommentaren an (`youtube.force-ssl`). Wenn du schon einen älteren Refresh-Token hast, führe es für die Kommentarfunktion einfach noch einmal aus.
+
+## 2b. TikTok einrichten (optional)
+
+1. Auf [developers.tiktok.com](https://developers.tiktok.com/) eine App anlegen und die Produkte **Login Kit** und **Content Posting API** hinzufügen (Direct Post aktivieren).
+2. Scopes: `user.info.basic`, `video.publish`, `video.list`.
+3. Als Redirect-URI `https://<dein-server>/oauth/tiktok/callback` eintragen.
+4. `TIKTOK_CLIENT_KEY` und `TIKTOK_CLIENT_SECRET` in die `.env` eintragen und den Server deployen.
+5. Im Browser `https://<dein-server>/oauth/tiktok/start?key=<MCP_AUTH_TOKEN>` öffnen und dich anmelden. Der Token wird in `DATA_DIR/tokens.json` gespeichert und automatisch erneuert.
+
+> ⚠️ Solange TikTok deine App nicht geprüft hat (Audit), sind Posts nur für dich sichtbar (`SELF_ONLY`). Das ist eine Vorgabe von TikTok.
+
+## 2c. LinkedIn einrichten (optional)
+
+1. Auf [linkedin.com/developers](https://www.linkedin.com/developers/apps) eine App anlegen. Dafür ist eine LinkedIn-Unternehmensseite nötig, eine eigene reicht.
+2. Unter «Products» **Share on LinkedIn** und **Sign In with LinkedIn using OpenID Connect** hinzufügen.
+3. Unter «Auth» als Redirect-URL `https://<dein-server>/oauth/linkedin/callback` eintragen.
+4. `LINKEDIN_CLIENT_ID` und `LINKEDIN_CLIENT_SECRET` in die `.env` eintragen und deployen.
+5. `https://<dein-server>/oauth/linkedin/start?key=<MCP_AUTH_TOKEN>` öffnen und anmelden. Der Token gilt 60 Tage, danach diesen Schritt wiederholen.
+
+Für eine **Unternehmensseite** brauchst du die «Community Management API» (Antrag bei LinkedIn) und setzt `LINKEDIN_AUTHOR_URN=urn:li:organization:<ID>`.
+
+## 2d. Untertitel und KI-Videos (optional, eigene API-Schlüssel)
+
+**Videoaufbereitung** (`inspect_media`, `prepare_video`) braucht nur **ffmpeg**. Im Docker-Image ist es schon enthalten. Lokal installierst du es unter macOS mit `brew install ffmpeg`.
+
+**Untertitel** (`generate_subtitles`) nutzen eine OpenAI-kompatible Transkriptions-API mit **deinem eigenen Schlüssel**:
+- OpenAI: `TRANSCRIBE_API_KEY=sk-…`, Modell `whisper-1`
+- Groq (günstig und schnell): `TRANSCRIBE_API_BASE=https://api.groq.com/openai/v1`, `TRANSCRIBE_MODEL=whisper-large-v3-turbo`
+
+**KI-Videos** (`generate_video`) laufen über die Google Gemini API (Modell Gemini Omni Flash, Nachfolger von Veo) mit **deinem eigenen Schlüssel** aus [Google AI Studio](https://aistudio.google.com/apikey).
+- **Ohne `GEMINI_API_KEY` ist das Tool ausgeschaltet** und für Claude unsichtbar.
+- **Kosten:** Es gibt keine Gratis-Stufe. Laut [Preisliste](https://aistudio.google.com/docs/pricing) kostet es ca. 0.02 USD pro Sekunde bei 360p, ca. 0.07 USD bei 720p und ca. 0.10 USD bei 1080p. Ein 10-Sekunden-Clip in 720p kostet also etwa 0.70 USD. Abgerechnet wird über dein Google-Konto. Claude fragt vor jeder Erzeugung nach.
+- Clips sind etwa 3–10 Sekunden lang, im Format 9:16 oder 16:9, optional mit Startbild.
+- Kennzeichne KI-Videos beim Posten mit `ai_generated: true`.
 
 ## 3. Konfiguration
 
@@ -111,6 +171,13 @@ Empfohlenes Format: MP4 (H.264/AAC), 9:16, 1080×1920, für Stories max. 60 s.
 cp .env.example .env
 # Werte eintragen, MCP_AUTH_TOKEN erzeugen:
 openssl rand -hex 32
+```
+
+Am einfachsten geht das mit dem Assistenten:
+
+```bash
+npm run setup    # fragt alle Werte Schritt für Schritt ab und erzeugt MCP_AUTH_TOKEN
+npm run doctor   # zeigt, was eingerichtet ist und was noch fehlt
 ```
 
 Alle Variablen sind in [`.env.example`](.env.example) dokumentiert. **Die `.env`-Datei niemals committen** (sie steht in `.gitignore`).
@@ -197,6 +264,10 @@ npm install && npm run build
 - «Plane `media://teaser.mp4` als Reel auf Instagram und Facebook und als YouTube-Short für morgen 19:30, Caption: …»
 - «Zeig mir alle geplanten Posts dieser Woche.»
 - «Verschiebe Post `a1b2c3d4` auf Sonntag 10:00.»
+- «Welche meiner Reels liefen im letzten Monat am besten, und wann sollte ich posten?»
+- «Zeig mir unbeantwortete Kommentare und schlag Antworten vor.»
+- «Mach aus `media://interview.mp4` ein 9:16-Video mit Untertiteln, maximal 60 Sekunden, und poste es als TikTok und Short.»
+- «Erzeuge ein 9:16-KI-Video: Drohnenflug über den Zürichsee bei Sonnenaufgang.»
 
 ## Entwicklung
 
@@ -214,10 +285,16 @@ src/
   index.ts           Einstieg (stdio oder http)
   http.ts            Streamable-HTTP-Endpoint, Auth, Medien-Upload
   server.ts          MCP-Tools
+  oauth.ts           Browser-Login für TikTok und LinkedIn
   scheduler.ts       Hintergrund-Veröffentlichung
   store.ts           Persistente Job-Queue (JSON)
-  platforms/         Instagram, Facebook, YouTube
-scripts/             Token-Helfer für Meta und YouTube
+  analytics.ts       Statistiken und beste Posting-Zeiten
+  comments.ts        Kommentare lesen, beantworten, ausblenden
+  mediatools.ts      ffmpeg-Aufbereitung und Untertitel
+  videogen.ts        KI-Videos (Gemini)
+  platforms/         Instagram, Facebook, YouTube, TikTok, LinkedIn
+scripts/             Setup-Assistent und Token-Helfer
+CLAUDE.md            Einrichtungsanleitung für Claude
 ```
 
 ## Sicherheit
@@ -225,7 +302,9 @@ scripts/             Token-Helfer für Meta und YouTube
 - Der HTTP-Endpoint verlangt immer `MCP_AUTH_TOKEN` (Bearer-Header oder als letzter Pfadteil).
 - Tokens nur als Umgebungsvariablen/Secrets setzen, nie ins Repo.
 - Dateien unter `/media/` sind öffentlich lesbar, weil Instagram und Facebook sie herunterladen müssen. Lade dort nur Inhalte hoch, die ohnehin veröffentlicht werden sollen.
-- `publish_now` ist sofort öffentlich. Claude wird angewiesen, vorher nachzufragen.
+- `publish_now`, `reply_to_comment`, `hide_comment` und `generate_video` wirken nach aussen bzw. kosten Geld. Claude wird angewiesen, vorher nachzufragen.
+- OAuth-Tokens von TikTok und LinkedIn liegen in `DATA_DIR/tokens.json` (Dateirechte 600). Halte das Volume privat.
+- Jede Person nutzt ihre eigenen Apps und API-Schlüssel. Im Repo liegen keine Schlüssel.
 
 ## Fehlerbehebung
 
@@ -235,6 +314,10 @@ scripts/             Token-Helfer für Meta und YouTube
 | `(#10) Application does not have permission` | Fehlende Berechtigung beim Token, z.B. `instagram_content_publish`; Token neu erzeugen |
 | `Error validating access token` | Token abgelaufen bzw. Passwort geändert → `npm run auth:meta` erneut ausführen |
 | YouTube `invalid_grant` | Refresh-Token abgelaufen (App im Status «Testing»?) → `npm run auth:youtube` |
+| TikTok `unaudited_client_can_only_post_to_private_accounts` | App ist nicht geprüft → `tiktok_privacy: SELF_ONLY` verwenden oder Audit beantragen |
+| LinkedIn `401` / Token abgelaufen | `/oauth/linkedin/start?key=…` erneut öffnen (Token gilt 60 Tage) |
+| Kommentare/Statistiken: `(#10)` oder `(#200)` | Berechtigungen für Insights/Kommentare fehlen → Token mit den zusätzlichen Berechtigungen neu erzeugen |
+| `ffmpeg konnte nicht gestartet werden` | ffmpeg installieren oder `FFMPEG_PATH` setzen |
 | YouTube `quotaExceeded` | Tageskontingent erschöpft, morgen erneut versuchen oder Erhöhung beantragen |
 
 ## Lizenz

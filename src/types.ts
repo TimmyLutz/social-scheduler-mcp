@@ -7,6 +7,9 @@ export const TARGETS = [
   "facebook_photo",
   "youtube_short",
   "youtube_video",
+  "tiktok_video",
+  "linkedin_video",
+  "linkedin_image",
 ] as const;
 
 export type Target = (typeof TARGETS)[number];
@@ -20,6 +23,9 @@ export const TARGET_DESCRIPTIONS: Record<Target, string> = {
   facebook_photo: "Facebook-Seiten-Foto-Post",
   youtube_short: "YouTube Short (vertikales Video, ≤ 3 min)",
   youtube_video: "Normales YouTube-Video",
+  tiktok_video: "TikTok-Video (ohne App-Audit nur privat/SELF_ONLY)",
+  linkedin_video: "LinkedIn-Post mit Video (Profil oder Unternehmensseite)",
+  linkedin_image: "LinkedIn-Post mit Bild",
 };
 
 export interface PostContent {
@@ -41,6 +47,10 @@ export interface PostContent {
   madeForKids?: boolean;
   /** Mark content as AI-generated where the platform supports it. */
   aiGenerated?: boolean;
+  /** TikTok privacy level (PUBLIC_TO_EVERYONE, MUTUAL_FOLLOW_FRIENDS, FOLLOWER_OF_CREATOR, SELF_ONLY). */
+  tiktokPrivacy?: string;
+  /** Disable comments where supported (TikTok). */
+  disableComments?: boolean;
 }
 
 export type JobStatus = "scheduled" | "running" | "published" | "failed" | "cancelled";

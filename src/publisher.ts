@@ -1,5 +1,7 @@
 import { publishFacebook } from "./platforms/facebook.js";
 import { publishInstagram } from "./platforms/instagram.js";
+import { publishLinkedIn } from "./platforms/linkedin.js";
+import { publishTikTok } from "./platforms/tiktok.js";
 import { publishYouTube, type YouTubeOptions } from "./platforms/youtube.js";
 import type { PostContent, PublishResult, Target } from "./types.js";
 
@@ -21,5 +23,11 @@ export async function publish(target: Target, content: PostContent, yt: YouTubeO
       return publishYouTube("short", content, yt);
     case "youtube_video":
       return publishYouTube("video", content, yt);
+    case "tiktok_video":
+      return publishTikTok(content);
+    case "linkedin_video":
+      return publishLinkedIn("video", content);
+    case "linkedin_image":
+      return publishLinkedIn("image", content);
   }
 }

@@ -1,4 +1,14 @@
+import fs from "node:fs";
 import path from "node:path";
+
+// Load .env from the working directory if present (no dependency needed).
+if (fs.existsSync(".env") && typeof process.loadEnvFile === "function") {
+  try {
+    process.loadEnvFile(".env");
+  } catch {
+    /* ignore malformed .env */
+  }
+}
 
 function env(name: string): string | undefined {
   const v = process.env[name];
@@ -52,6 +62,41 @@ export const config = {
     clientSecret: env("YOUTUBE_CLIENT_SECRET"),
     refreshToken: env("YOUTUBE_REFRESH_TOKEN"),
   },
+
+  tiktok: {
+    clientKey: env("TIKTOK_CLIENT_KEY"),
+    clientSecret: env("TIKTOK_CLIENT_SECRET"),
+    /** Optional bootstrap; tokens obtained via /oauth/tiktok/start are stored in DATA_DIR. */
+    refreshToken: env("TIKTOK_REFRESH_TOKEN"),
+    /** Default privacy for TikTok posts. Unaudited apps can only post SELF_ONLY. */
+    defaultPrivacy: env("TIKTOK_DEFAULT_PRIVACY") ?? "SELF_ONLY",
+  },
+
+  linkedin: {
+    clientId: env("LINKEDIN_CLIENT_ID"),
+    clientSecret: env("LINKEDIN_CLIENT_SECRET"),
+    /** Optional: access token set manually (otherwise via /oauth/linkedin/start). */
+    accessToken: env("LINKEDIN_ACCESS_TOKEN"),
+    /** urn:li:person:... or urn:li:organization:... (default: the logged-in person). */
+    authorUrn: env("LINKEDIN_AUTHOR_URN"),
+    apiVersion: env("LINKEDIN_API_VERSION") ?? "202611",
+  },
+
+  videogen: {
+    /** AI video provider. Currently: "gemini" (Google Gemini API, Omni Flash). */
+    provider: env("VIDEO_PROVIDER") ?? "gemini",
+    geminiApiKey: env("GEMINI_API_KEY"),
+    geminiModel: env("GEMINI_VIDEO_MODEL") ?? "gemini-omni-1.2-flash",
+  },
+
+  media: {
+    ffmpegPath: env("FFMPEG_PATH") ?? "ffmpeg",
+    ffprobePath: env("FFPROBE_PATH") ?? "ffprobe",
+    /** OpenAI-compatible transcription API (OpenAI, Groq, local whisper server …). */
+    transcribeBaseUrl: (env("TRANSCRIBE_API_BASE") ?? "https://api.openai.com/v1").replace(/\/+$/, ""),
+    transcribeApiKey: env("TRANSCRIBE_API_KEY"),
+    transcribeModel: env("TRANSCRIBE_MODEL") ?? "whisper-1",
+  },
 };
 
 export function instagramConfigured(): boolean {
@@ -62,4 +107,11 @@ export function facebookConfigured(): boolean {
 }
 export function youtubeConfigured(): boolean {
   return Boolean(config.youtube.clientId && config.youtube.clientSecret && config.youtube.refreshToken);
+}
+
+export function tiktokAppConfigured(): boolean {
+  return Boolean(config.tiktok.clientKey && config.tiktok.clientSecret);
+}
+export function linkedinAppConfigured(): boolean {
+  return Boolean((config.linkedin.clientId && config.linkedin.clientSecret) || config.linkedin.accessToken);
 }

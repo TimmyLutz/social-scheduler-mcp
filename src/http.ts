@@ -6,6 +6,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { config } from "./config.js";
 import { safeMediaName } from "./media.js";
+import { registerOAuthRoutes } from "./oauth.js";
 import type { Scheduler } from "./scheduler.js";
 import { createServer } from "./server.js";
 import type { JobStore } from "./store.js";
@@ -61,6 +62,8 @@ export async function startHttp(store: JobStore, scheduler: Scheduler): Promise<
       res.status(400).json({ ok: false, error: (e as Error).message });
     }
   });
+
+  registerOAuthRoutes(app, tokenMatches);
 
   // Stateless Streamable HTTP: a fresh MCP server + transport per request.
   const handleMcp = async (req: Request, res: Response) => {

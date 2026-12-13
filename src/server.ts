@@ -3,7 +3,20 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { config, facebookConfigured, instagramConfigured, youtubeConfigured } from "./config.js";
+import { accountSummary, bestTimes, collectPosts, configuredAnalyticsPlatforms, type AnalyticsPlatform } from "./analytics.js";
+import { listComments, replyToComment, setCommentHidden } from "./comments.js";
+import {
+  config,
+  facebookConfigured,
+  instagramConfigured,
+  linkedinAppConfigured,
+  tiktokAppConfigured,
+  youtubeConfigured,
+} from "./config.js";
+import { getVideoJob, startVideoJob } from "./videogen.js";
+import { generateSubtitles, inspectMedia, prepareVideo, writeSubtitles } from "./mediatools.js";
+import { linkedinStatus } from "./platforms/linkedin.js";
+import { tiktokStatus } from "./platforms/tiktok.js";
 import { facebookStatus } from "./platforms/facebook.js";
 import { instagramStatus } from "./platforms/instagram.js";
 import { youtubeStatus } from "./platforms/youtube.js";
@@ -36,7 +49,12 @@ const contentShape = {
   share_to_feed: z.boolean().optional().describe("Instagram-Reel auch im Feed anzeigen (Standard: true)"),
   youtube_privacy: z.enum(["public", "unlisted", "private"]).optional().describe("YouTube-Sichtbarkeit (Standard: public)"),
   made_for_kids: z.boolean().optional().describe("YouTube: speziell für Kinder (Standard: false)"),
-  ai_generated: z.boolean().optional().describe("Inhalt als KI-generiert kennzeichnen (Facebook/YouTube)"),
+  ai_generated: z.boolean().optional().describe("Inhalt als KI-generiert kennzeichnen (Facebook/YouTube/TikTok)"),
+  tiktok_privacy: z
+    .enum(["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR", "SELF_ONLY"])
+    .optional()
+    .describe("TikTok-Sichtbarkeit (Standard aus TIKTOK_DEFAULT_PRIVACY; ohne App-Audit nur SELF_ONLY)"),
+  disable_comments: z.boolean().optional().describe("Kommentare deaktivieren (TikTok)"),
 };
 
 type ContentArgs = {
@@ -50,6 +68,8 @@ type ContentArgs = {
   youtube_privacy?: "public" | "unlisted" | "private";
   made_for_kids?: boolean;
   ai_generated?: boolean;
+  tiktok_privacy?: string;
+  disable_comments?: boolean;
 };
 
 function toContent(a: ContentArgs): PostContent {
@@ -64,6 +84,8 @@ function toContent(a: ContentArgs): PostContent {
     youtubePrivacy: a.youtube_privacy,
     madeForKids: a.made_for_kids,
     aiGenerated: a.ai_generated,
+    tiktokPrivacy: a.tiktok_privacy,
+    disableComments: a.disable_comments,
   };
 }
 
@@ -89,10 +111,12 @@ function describeJob(j: Job) {
 
 export function createServer(store: JobStore, scheduler: Scheduler): McpServer {
   const server = new McpServer(
-    { name: "social-scheduler-mcp", version: "0.1.0" },
+    { name: "social-scheduler-mcp", version: "0.2.0" },
     {
       instructions:
-        "Veröffentlicht und plant Instagram-Reels/-Stories, Facebook-Reels/-Stories und YouTube-Shorts. " +
+        "Veröffentlicht und plant Instagram-Reels/-Stories, Facebook-Reels/-Stories, YouTube-Shorts, TikTok- und LinkedIn-Videos; " +
+        "liefert Statistiken, verwaltet Kommentare und bereitet Videos auf (Format, Untertitel). " +
+        "Antworten auf Kommentare immer erst als Entwurf zeigen und nur nach ausdrücklicher Freigabe senden. " +
         `Zeiten ohne Offset gelten in ${config.defaultTimezone}. ` +
         "Vor dem ersten Posten account_status aufrufen. Vor publish_now immer den Nutzer bestätigen lassen, da Posts sofort öffentlich sind.",
     },
@@ -124,6 +148,8 @@ export function createServer(store: JobStore, scheduler: Scheduler): McpServer {
         check("instagram", instagramConfigured(), instagramStatus),
         check("facebook", facebookConfigured(), facebookStatus),
         check("youtube", youtubeConfigured(), youtubeStatus),
+        check("tiktok", tiktokAppConfigured(), tiktokStatus),
+        check("linkedin", linkedinAppConfigured(), linkedinStatus),
       ]);
       return json(out);
     },
@@ -312,5 +338,322 @@ export function createServer(store: JobStore, scheduler: Scheduler): McpServer {
     },
   );
 
+  registerExtraTools(server);
   return server;
+}
+
+function registerExtraTools(server: McpServer) {
+  const analyticsPlatform = z.enum(["instagram", "facebook", "youtube", "tiktok", "all"]);
+  const resolvePlatforms = (p?: string): AnalyticsPlatform[] =>
+    !p || p === "all" ? configuredAnalyticsPlatforms() : [p as AnalyticsPlatform];
+
+  // ── Statistics ──────────────────────────────────────────────────────────
+  server.registerTool(
+    "get_analytics",
+    {
+      title: "Statistiken abrufen",
+      description:
+        "Liefert Konto-Kennzahlen und Statistiken der letzten Posts (Aufrufe, Reichweite, Likes, Kommentare, Shares, Saves) für Instagram, Facebook, YouTube und TikTok. " +
+        "Ideal, um zu sehen, welche Posts gut laufen.",
+      inputSchema: {
+        platform: analyticsPlatform.optional().describe("Standard: all (alle konfigurierten)"),
+        posts: z.number().int().min(1).max(50).optional().describe("Anzahl letzter Posts pro Plattform (Standard 10)"),
+        days: z.number().int().min(1).max(30).optional().describe("Zeitraum für Konto-Kennzahlen (Instagram), Standard 28"),
+        sort_by: z.enum(["recent", "views", "interactions"]).optional(),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async ({ platform, posts, days, sort_by }) => {
+      const platforms = resolvePlatforms(platform);
+      if (!platforms.length) return fail("Keine Plattform konfiguriert.");
+      const out: Record<string, unknown> = {};
+      await Promise.all(
+        platforms.map(async (p) => {
+          try {
+            const [account, list] = await Promise.all([accountSummary(p, days ?? 28), collectPosts(p, posts ?? 10)]);
+            if (sort_by === "views") list.sort((a, b) => (b.views ?? 0) - (a.views ?? 0));
+            if (sort_by === "interactions") list.sort((a, b) => b.interactions - a.interactions);
+            out[p] = { account, posts: list };
+          } catch (e) {
+            out[p] = { error: (e as Error).message };
+          }
+        }),
+      );
+      return json(out);
+    },
+  );
+
+  server.registerTool(
+    "best_posting_times",
+    {
+      title: "Beste Posting-Zeiten",
+      description: `Analysiert die letzten Posts und zeigt, an welchen Wochentagen und Uhrzeiten (${config.defaultTimezone}) das Engagement am höchsten war.`,
+      inputSchema: {
+        platform: analyticsPlatform.optional(),
+        posts: z.number().int().min(5).max(50).optional().describe("Posts pro Plattform (Standard 50)"),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async ({ platform, posts }) => {
+      const platforms = resolvePlatforms(platform);
+      const result: Record<string, unknown> = {};
+      const all = [];
+      for (const p of platforms) {
+        try {
+          const list = await collectPosts(p, posts ?? 50, p === "instagram");
+          all.push(...list);
+          result[p] = bestTimes(list, config.defaultTimezone);
+        } catch (e) {
+          result[p] = { error: (e as Error).message };
+        }
+      }
+      if (platforms.length > 1) result.combined = bestTimes(all, config.defaultTimezone);
+      return json(result);
+    },
+  );
+
+  // ── Comments ────────────────────────────────────────────────────────────
+  const commentPlatform = z.enum(["instagram", "facebook", "youtube"]);
+
+  server.registerTool(
+    "list_comments",
+    {
+      title: "Kommentare lesen",
+      description:
+        "Holt Kommentare der letzten Posts (oder eines bestimmten Posts) von Instagram, Facebook oder YouTube und markiert, ob schon geantwortet wurde. " +
+        "Danach kann Claude Antwortvorschläge formulieren; gesendet wird erst mit reply_to_comment nach Freigabe.",
+      inputSchema: {
+        platform: z.enum(["instagram", "facebook", "youtube", "all"]).optional().describe("Standard: all"),
+        post_id: z.string().optional().describe("Nur Kommentare dieses Posts/Videos"),
+        posts: z.number().int().min(1).max(25).optional().describe("Wie viele letzte Posts durchsucht werden (Standard 5)"),
+        limit: z.number().int().min(1).max(100).optional().describe("Max. Kommentare pro Post (Standard 25)"),
+        unanswered_only: z.boolean().optional().describe("Nur unbeantwortete Kommentare (Standard true)"),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async ({ platform, post_id, posts, limit, unanswered_only }) => {
+      const configured: Record<string, boolean> = {
+        instagram: instagramConfigured(),
+        facebook: facebookConfigured(),
+        youtube: youtubeConfigured(),
+      };
+      const platforms = (!platform || platform === "all" ? Object.keys(configured).filter((k) => configured[k]) : [platform]) as (
+        | "instagram"
+        | "facebook"
+        | "youtube"
+      )[];
+      const out: Record<string, unknown> = {};
+      for (const p of platforms) {
+        try {
+          let items = await listComments(p, { postId: post_id, posts: posts ?? 5, limit: limit ?? 25 });
+          if (unanswered_only ?? true) items = items.filter((c) => !c.answered);
+          items.sort((a, b) => b.created_at.localeCompare(a.created_at));
+          out[p] = { count: items.length, comments: items };
+        } catch (e) {
+          out[p] = { error: (e as Error).message };
+        }
+      }
+      return json(out);
+    },
+  );
+
+  server.registerTool(
+    "reply_to_comment",
+    {
+      title: "Auf Kommentar antworten",
+      description:
+        "Veröffentlicht eine Antwort auf einen Kommentar. NUR aufrufen, nachdem der Nutzer genau diesen Antworttext ausdrücklich freigegeben hat.",
+      inputSchema: {
+        platform: commentPlatform,
+        comment_id: z.string(),
+        text: z.string().min(1).max(2200),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    async ({ platform, comment_id, text }) => {
+      try {
+        return json({ ok: true, ...(await replyToComment(platform, comment_id, text)) });
+      } catch (e) {
+        return fail((e as Error).message);
+      }
+    },
+  );
+
+  server.registerTool(
+    "hide_comment",
+    {
+      title: "Kommentar aus-/einblenden",
+      description: "Blendet einen Kommentar auf Instagram oder Facebook aus (z.B. Spam) oder wieder ein. Vorher Nutzer fragen.",
+      inputSchema: {
+        platform: z.enum(["instagram", "facebook"]),
+        comment_id: z.string(),
+        hidden: z.boolean().optional().describe("true = ausblenden (Standard), false = wieder einblenden"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    },
+    async ({ platform, comment_id, hidden }) => {
+      try {
+        await setCommentHidden(platform, comment_id, hidden ?? true);
+        return json({ ok: true, comment_id, hidden: hidden ?? true });
+      } catch (e) {
+        return fail((e as Error).message);
+      }
+    },
+  );
+
+  // ── Media preparation ───────────────────────────────────────────────────
+  server.registerTool(
+    "inspect_media",
+    {
+      title: "Video/Bild prüfen",
+      description: "Zeigt Dauer, Auflösung, Format und Codec einer Datei und prüft, ob sie für Reels, Stories, Shorts, TikTok und LinkedIn passt.",
+      inputSchema: { media: z.string().describe("media://<datei> oder https-URL") },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ media }) => {
+      try {
+        return json(await inspectMedia(media));
+      } catch (e) {
+        return fail((e as Error).message);
+      }
+    },
+  );
+
+  server.registerTool(
+    "prepare_video",
+    {
+      title: "Video aufbereiten",
+      description:
+        "Wandelt ein Video plattformgerecht um (ffmpeg): Format 9:16/1:1/4:5/16:9, zuschneiden oder mit unscharfem Hintergrund einpassen, kürzen, " +
+        "Lautstärke normalisieren, Untertitel (SRT) einbrennen. Ergebnis: H.264/AAC-MP4 im MEDIA_DIR (media://…).",
+      inputSchema: {
+        media: z.string().describe("Quelle: media://<datei> oder https-URL"),
+        format: z.enum(["9:16", "1:1", "4:5", "16:9", "original"]).optional().describe("Standard 9:16"),
+        fit: z.enum(["crop", "blur", "pad"]).optional().describe("crop = zuschneiden, blur = unscharfer Hintergrund (Standard), pad = schwarze Balken"),
+        start_s: z.number().min(0).optional().describe("Startzeit in Sekunden"),
+        max_duration_s: z.number().positive().optional().describe("Maximale Länge in Sekunden (z.B. 60 für Stories, 90 für Facebook-Reels)"),
+        subtitles: z.string().optional().describe("media://<datei>.srt zum Einbrennen"),
+        normalize_audio: z.boolean().optional().describe("Lautheit auf Social-Media-Niveau (-14 LUFS) bringen"),
+        mute: z.boolean().optional().describe("Ton entfernen"),
+        output_name: z.string().optional().describe("Dateiname des Ergebnisses (.mp4)"),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async (a) => {
+      try {
+        return json(
+          await prepareVideo({
+            media: a.media,
+            format: a.format ?? "9:16",
+            fit: a.fit ?? "blur",
+            startS: a.start_s,
+            maxDurationS: a.max_duration_s,
+            subtitles: a.subtitles,
+            normalizeAudio: a.normalize_audio,
+            mute: a.mute,
+            outputName: a.output_name,
+          }),
+        );
+      } catch (e) {
+        return fail((e as Error).message);
+      }
+    },
+  );
+
+  server.registerTool(
+    "generate_subtitles",
+    {
+      title: "Untertitel erzeugen",
+      description:
+        "Transkribiert die Tonspur eines Videos zu einer SRT-Untertiteldatei (OpenAI-kompatible API, z.B. Whisper). " +
+        "Das SRT wird zurückgegeben, damit Claude es korrigieren kann (write_subtitles), und lässt sich mit prepare_video einbrennen.",
+      inputSchema: {
+        media: z.string(),
+        language: z.string().optional().describe("ISO-Sprachcode, z.B. de, en"),
+        prompt: z.string().optional().describe("Hinweise zur Schreibweise (Namen, Fachbegriffe)"),
+        output_name: z.string().optional().describe("Dateiname (.srt)"),
+      },
+      annotations: { readOnlyHint: false, openWorldHint: true },
+    },
+    async (a) => {
+      try {
+        return json(await generateSubtitles({ media: a.media, language: a.language, prompt: a.prompt, outputName: a.output_name }));
+      } catch (e) {
+        return fail((e as Error).message);
+      }
+    },
+  );
+
+  server.registerTool(
+    "write_subtitles",
+    {
+      title: "Untertitel speichern",
+      description: "Speichert (korrigierten) SRT-Text als Datei im MEDIA_DIR, z.B. nach Rechtschreibkorrektur oder Übersetzung.",
+      inputSchema: {
+        name: z.string().describe("Dateiname, z.B. clip.srt"),
+        srt: z.string().describe("Vollständiger SRT-Inhalt"),
+      },
+      annotations: { readOnlyHint: false, idempotentHint: true },
+    },
+    async ({ name, srt }) => {
+      try {
+        return json(writeSubtitles(name, srt));
+      } catch (e) {
+        return fail((e as Error).message);
+      }
+    },
+  );
+
+  // ── AI video generation (only when the operator set their own API key) ──
+  if (config.videogen.geminiApiKey) {
+  server.registerTool(
+    "generate_video",
+    {
+      title: "KI-Video erzeugen",
+      description:
+        "Erzeugt ein kurzes KI-Video (ca. 3–10 s, Standard 9:16) aus einer Textbeschreibung, optional mit Startbild. " +
+        "Läuft im Hintergrund (meist 1–5 Minuten): gibt eine Job-ID zurück, Status mit video_job_status abfragen. " +
+        "Das fertige Video liegt als media://… bereit und kann geprüft, aufbereitet, gepostet oder geplant werden. " +
+        "Kostenpflichtig über den eigenen API-Key (ca. 0.07 USD pro Sekunde in 720p) – vor dem Start kurz bestätigen lassen. Ergebnis als KI-generiert kennzeichnen (ai_generated).",
+      inputSchema: {
+        prompt: z.string().min(5).max(4000).describe("Ausführliche Beschreibung: Motiv, Handlung, Kamera, Licht, Stil, Ton/Musik"),
+        aspect_ratio: z.enum(["9:16", "16:9"]).optional().describe("Standard 9:16 (Reels/Shorts/TikTok)"),
+        resolution: z.enum(["720p", "1080p"]).optional().describe("Standard 720p"),
+        start_image: z.string().optional().describe("Optionales Startbild: media://… oder https-URL"),
+        output_name: z.string().optional().describe("Dateiname (.mp4)"),
+      },
+      annotations: { readOnlyHint: false, openWorldHint: true },
+    },
+    async (a) => {
+      try {
+        const job = startVideoJob({
+          prompt: a.prompt,
+          aspectRatio: a.aspect_ratio,
+          resolution: a.resolution,
+          startImage: a.start_image,
+          outputName: a.output_name,
+        });
+        return json({ job_id: job.id, status: job.status, will_be_saved_as: `media://${job.outputName}`, next: "In ca. 1–2 Minuten video_job_status aufrufen." });
+      } catch (e) {
+        return fail((e as Error).message);
+      }
+    },
+  );
+
+  server.registerTool(
+    "video_job_status",
+    {
+      title: "Status KI-Video",
+      description: "Zeigt den Status einer KI-Videoerzeugung (oder die letzten Jobs, wenn keine ID angegeben ist).",
+      inputSchema: { job_id: z.string().optional() },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ job_id }) => {
+      const r = getVideoJob(job_id);
+      if (!r) return fail(`Job ${job_id} nicht gefunden`);
+      return json(r);
+    },
+  );
+  }
+
 }
