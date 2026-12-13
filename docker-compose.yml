@@ -1,0 +1,16 @@
+services:
+  social-mcp:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      MCP_TRANSPORT: http
+      DATA_DIR: /data
+      MEDIA_DIR: /data/media
+    ports:
+      - "3000:3000"
+    volumes:
+      - social-mcp-data:/data
+
+volumes:
+  social-mcp-data:

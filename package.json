@@ -1,0 +1,37 @@
+{
+  "name": "social-scheduler-mcp",
+  "version": "0.1.0",
+  "description": "MCP server (Claude connector) to publish and schedule Instagram Reels/Stories, Facebook Reels/Stories and YouTube Shorts via the official APIs.",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "social-scheduler-mcp": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "start:http": "MCP_TRANSPORT=http node dist/index.js",
+    "start:stdio": "MCP_TRANSPORT=stdio node dist/index.js",
+    "dev": "MCP_TRANSPORT=http tsx watch src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts",
+    "auth:meta": "tsx scripts/meta-token.ts",
+    "auth:youtube": "tsx scripts/youtube-auth.ts"
+  },
+  "keywords": ["mcp", "claude", "instagram", "facebook", "youtube", "reels", "stories", "shorts", "scheduler"],
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^5.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2"
+  }
+}
