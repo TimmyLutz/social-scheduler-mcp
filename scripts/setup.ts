@@ -46,6 +46,7 @@ const SECTIONS: { name: string; keys: string[]; optional?: boolean; help: string
   { name: "LinkedIn", keys: ["LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET"], optional: true, help: "README → LinkedIn; danach /oauth/linkedin/start öffnen" },
   { name: "Untertitel (Transkription)", keys: ["TRANSCRIBE_API_KEY"], optional: true, help: "eigener OpenAI- oder Groq-API-Key" },
   { name: "KI-Video", keys: ["GEMINI_API_KEY"], optional: true, help: "eigener Google-AI-Studio-API-Key (kostenpflichtig)" },
+  { name: "Faceless-Videos", keys: ["TTS_API_KEY", "PEXELS_API_KEY"], optional: true, help: "eigener OpenAI-Key (Stimme) + kostenloser Pexels-Key (Stockvideos)" },
 ];
 
 const SECRET = /TOKEN|SECRET|KEY/;

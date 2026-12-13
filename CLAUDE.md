@@ -18,6 +18,7 @@ Arbeite die Schritte der Reihe nach ab. Sprich mit der Person in ihrer Sprache (
    - TikTok und LinkedIn: Abschnitt «TikTok» bzw. «LinkedIn». Nach dem Deployment öffnet die Person `PUBLIC_BASE_URL/oauth/<tiktok|linkedin>/start?key=<MCP_AUTH_TOKEN>`.
    - Untertitel: eigener `TRANSCRIBE_API_KEY` (OpenAI oder Groq)
    - KI-Video: eigener `GEMINI_API_KEY`. Das ist kostenpflichtig, also vorher auf die Kosten hinweisen.
+   - Faceless-Videos: eigener `TTS_API_KEY` (OpenAI, für die Stimme) und kostenloser `PEXELS_API_KEY` (Stockvideos)
 5. **`.env` schreiben** mit `npm run setup` (interaktiv) oder indem du die Werte direkt einträgst. Beim Hoster gehören die Werte in die Secrets bzw. Environment Variables.
 6. **Verbinden.** In Claude unter Einstellungen → Connectors → Custom Connector die URL `PUBLIC_BASE_URL/mcp/<MCP_AUTH_TOKEN>` eintragen. Für Claude Code: `claude mcp add --transport http social <PUBLIC_BASE_URL>/mcp --header "Authorization: Bearer <MCP_AUTH_TOKEN>"`.
 7. **Testen.** Das Tool `account_status` aufrufen. Danach zum Beispiel eine private Test-Story bzw. einen `SELF_ONLY`-TikTok-Post nur nach Zustimmung der Person.
@@ -26,7 +27,7 @@ Arbeite die Schritte der Reihe nach ab. Sprich mit der Person in ihrer Sprache (
 
 - **Niemals Secrets committen.** `.env`, `data/` und `media/` stehen in `.gitignore`. Tokens und Keys gehören nicht in Commits, Issues oder Logs.
 - Jede Person nutzt **ihre eigenen** API-Schlüssel und Apps. Es gibt keine geteilten Keys.
-- `publish_now`, `reply_to_comment`, `hide_comment` und `generate_video` wirken nach aussen bzw. kosten Geld. Vorher immer die Bestätigung der Person einholen.
+- `publish_now`, `reply_to_comment`, `hide_comment`, `generate_video` und `create_faceless_video` wirken nach aussen bzw. kosten Geld. Vorher immer die Bestätigung der Person einholen.
 - Code-Änderungen: `npm run build && npm test` müssen grün sein. TypeScript ist strikt, ESM, Node ≥ 20.
 
 ## Aufbau
@@ -37,5 +38,5 @@ Arbeite die Schritte der Reihe nach ab. Sprich mit der Person in ihrer Sprache (
 - `src/platforms/*`: Instagram, Facebook, YouTube, TikTok, LinkedIn
 - `src/scheduler.ts` + `src/store.ts`: geplante Posts (`DATA_DIR/jobs.json`)
 - `src/analytics.ts`, `src/comments.ts`: Statistiken und Kommentare
-- `src/mediatools.ts`: ffmpeg und Untertitel; `src/videogen.ts`: KI-Video
+- `src/mediatools.ts`: ffmpeg und Untertitel; `src/videogen.ts`: KI-Video und Hintergrund-Jobs; `src/faceless.ts`: Faceless-Videos
 - `scripts/`: Setup-Assistent und Token-Helfer

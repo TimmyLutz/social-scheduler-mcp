@@ -23,3 +23,17 @@ test("bestTimes buckets by weekday/slot in the given time zone", () => {
   assert.equal(r.top_slots[0].avg_score, 15);
   assert.equal(r.by_weekday[4].posts, 2);
 });
+
+import { buildCaptions } from "../src/faceless.ts";
+
+test("faceless captions are chunked and timed within scenes", () => {
+  const srt = buildCaptions([
+    { text: "Hallo Zürich, wie geht es dir heute?", start: 0, duration: 3 },
+    { text: "Folge uns!", start: 3, duration: 1.5 },
+  ]);
+  const blocks = srt.trim().split("\n\n");
+  assert.equal(blocks[0].split("\n")[2], "Hallo Zürich,");
+  assert.ok(blocks.at(-1)!.includes("Folge uns!"));
+  assert.match(blocks.at(-1)!, /00:00:03,000 -->/);
+  assert.match(blocks.at(-1)!, /--> 00:00:04,4\d\d/);
+});

@@ -41,8 +41,9 @@ Claude ruft dann die Tools dieses Servers auf:
 | | `prepare_video` | Wandelt in 9:16, 1:1, 4:5 oder 16:9 um (zuschneiden oder mit unscharfem Hintergrund), kürzt, normalisiert den Ton und brennt Untertitel ein |
 | | `generate_subtitles` | Erzeugt SRT-Untertitel aus der Tonspur (Whisper-kompatible API) |
 | | `write_subtitles` | Speichert korrigierte oder übersetzte Untertitel |
-| KI-Video | `generate_video` | Erzeugt ein KI-Video aus einer Beschreibung (nur mit eigenem API-Key sichtbar) |
-| | `video_job_status` | Status der KI-Videoerzeugung |
+| KI-Video | `create_faceless_video` | Erstellt ein komplettes Faceless-Video: Skript in Szenen, KI-Stimme, Stockvideos, Untertitel und Musik (nur mit eigenem Key sichtbar) |
+| | `generate_video` | Erzeugt einen KI-Clip aus einer Beschreibung (nur mit eigenem API-Key sichtbar) |
+| | `video_job_status` | Status von KI- und Faceless-Videos |
 
 **Ziele (`targets`):** `instagram_reel`, `instagram_story`, `instagram_image`, `facebook_reel`, `facebook_story`, `facebook_photo`, `youtube_short`, `youtube_video`, `tiktok_video`, `linkedin_video`, `linkedin_image`
 
@@ -51,6 +52,8 @@ Claude ruft dann die Tools dieses Servers auf:
 <p align="center"><img src="docs/images/5-kommentare.png" width="760" alt="Mockup: Kommentare beantworten"></p>
 
 <p align="center"><img src="docs/images/6-video-aufbereiten.png" width="760" alt="Mockup: Video aufbereiten und KI-Video"></p>
+
+<p align="center"><img src="docs/images/7-faceless-video.png" width="760" alt="Mockup: Faceless-Video erstellen"></p>
 
 ### Wie funktioniert die Planung?
 
@@ -165,6 +168,23 @@ Für eine **Unternehmensseite** brauchst du die «Community Management API» (An
 - Clips sind etwa 3–10 Sekunden lang, im Format 9:16 oder 16:9, optional mit Startbild.
 - Kennzeichne KI-Videos beim Posten mit `ai_generated: true`.
 
+### Faceless-Videos (wie Reelsta, aber mit eigenen Keys)
+
+`create_faceless_video` baut ein komplettes Kurzvideo im Format 9:16, ohne dass du vor die Kamera musst:
+
+1. Claude schreibt das Skript als **Szenen** (je 1–2 Sätze).
+2. Eine **KI-Stimme** spricht jede Szene (OpenAI-kompatible Sprachausgabe, Standardstimme `marin`, Sprechstil einstellbar).
+3. Pro Szene kommt ein **Bild oder Clip** dazu: ein passendes Stockvideo von **Pexels** (Suchbegriffe), eine eigene Datei (`media://…`) oder ein **KI-Clip** (`ai: <Beschreibung>`, braucht `GEMINI_API_KEY`).
+4. ffmpeg schneidet alles zusammen, mit grossen **eingebrannten Untertiteln** und optional **Hintergrundmusik** (eigene, lizenzfreie Datei).
+
+Benötigte Schlüssel (jeweils deine eigenen):
+- `TTS_API_KEY`: OpenAI-API-Key für die Stimme. Ohne Key ist das Tool ausgeschaltet. Ist schon `TRANSCRIBE_API_KEY` gesetzt, wird dieser verwendet.
+- `PEXELS_API_KEY`: kostenlos auf [pexels.com/api](https://www.pexels.com/api/). Nur nötig, wenn du Stockvideos nutzt.
+
+**Kosten pro Video:** Die Stimme kostet bei `gpt-4o-mini-tts` laut [OpenAI](https://developers.openai.com/api/docs/models/gpt-4o-mini-tts) etwa 1–2 Rappen pro Minute Sprache. Pexels ist gratis. Nur `ai:`-Szenen kosten zusätzlich etwa 0.07 USD pro Sekunde. Zum Vergleich: Reelsta kostet 19–69 USD im Monat (etwa 1.15–1.50 USD pro Video) und hat keine API.
+
+Hinweise: Nenne die Pexels-Urheber (stehen im Ergebnis unter `credits`) möglichst in der Caption. Laut den OpenAI-Richtlinien musst du kennzeichnen, dass die Stimme KI-generiert ist, zum Beispiel mit `ai_generated: true`. OpenAI markiert `gpt-4o-mini-tts` als veraltet. Über `TTS_MODEL` bzw. `TTS_API_BASE` kannst du ein anderes OpenAI-kompatibles Modell oder einen anderen Anbieter eintragen.
+
 ## 3. Konfiguration
 
 ```bash
@@ -268,6 +288,7 @@ npm install && npm run build
 - «Zeig mir unbeantwortete Kommentare und schlag Antworten vor.»
 - «Mach aus `media://interview.mp4` ein 9:16-Video mit Untertiteln, maximal 60 Sekunden, und poste es als TikTok und Short.»
 - «Erzeuge ein 9:16-KI-Video: Drohnenflug über den Zürichsee bei Sonnenaufgang.»
+- «Mach ein 30-Sekunden-Faceless-Video mit 5 überraschenden Fakten über die Schweiz und plane es morgen 18 Uhr auf TikTok, Reels und Shorts.»
 
 ## Entwicklung
 
@@ -291,7 +312,8 @@ src/
   analytics.ts       Statistiken und beste Posting-Zeiten
   comments.ts        Kommentare lesen, beantworten, ausblenden
   mediatools.ts      ffmpeg-Aufbereitung und Untertitel
-  videogen.ts        KI-Videos (Gemini)
+  videogen.ts        KI-Videos (Gemini) und Hintergrund-Jobs
+  faceless.ts        Faceless-Videos (Stimme, Stockvideos, Untertitel, Musik)
   platforms/         Instagram, Facebook, YouTube, TikTok, LinkedIn
 scripts/             Setup-Assistent und Token-Helfer
 CLAUDE.md            Einrichtungsanleitung für Claude
@@ -302,7 +324,7 @@ CLAUDE.md            Einrichtungsanleitung für Claude
 - Der HTTP-Endpoint verlangt immer `MCP_AUTH_TOKEN` (Bearer-Header oder als letzter Pfadteil).
 - Tokens nur als Umgebungsvariablen/Secrets setzen, nie ins Repo.
 - Dateien unter `/media/` sind öffentlich lesbar, weil Instagram und Facebook sie herunterladen müssen. Lade dort nur Inhalte hoch, die ohnehin veröffentlicht werden sollen.
-- `publish_now`, `reply_to_comment`, `hide_comment` und `generate_video` wirken nach aussen bzw. kosten Geld. Claude wird angewiesen, vorher nachzufragen.
+- `publish_now`, `reply_to_comment`, `hide_comment`, `generate_video` und `create_faceless_video` wirken nach aussen bzw. kosten Geld. Claude wird angewiesen, vorher nachzufragen.
 - OAuth-Tokens von TikTok und LinkedIn liegen in `DATA_DIR/tokens.json` (Dateirechte 600). Halte das Volume privat.
 - Jede Person nutzt ihre eigenen Apps und API-Schlüssel. Im Repo liegen keine Schlüssel.
 

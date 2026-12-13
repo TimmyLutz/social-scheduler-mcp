@@ -89,6 +89,16 @@ export const config = {
     geminiModel: env("GEMINI_VIDEO_MODEL") ?? "gemini-omni-1.2-flash",
   },
 
+  faceless: {
+    /** Own OpenAI(-compatible) key for the AI voice. Falls back to TRANSCRIBE_API_KEY. */
+    ttsApiKey: env("TTS_API_KEY") ?? env("TRANSCRIBE_API_KEY"),
+    ttsBaseUrl: (env("TTS_API_BASE") ?? "https://api.openai.com/v1").replace(/\/+$/, ""),
+    ttsModel: env("TTS_MODEL") ?? "gpt-4o-mini-tts",
+    voice: env("TTS_VOICE") ?? "marin",
+    /** Free key from pexels.com/api for stock footage. */
+    pexelsApiKey: env("PEXELS_API_KEY"),
+  },
+
   media: {
     ffmpegPath: env("FFMPEG_PATH") ?? "ffmpeg",
     ffprobePath: env("FFPROBE_PATH") ?? "ffprobe",

@@ -13,6 +13,7 @@ import {
   tiktokAppConfigured,
   youtubeConfigured,
 } from "./config.js";
+import { startFacelessJob } from "./faceless.js";
 import { getVideoJob, startVideoJob } from "./videogen.js";
 import { generateSubtitles, inspectMedia, prepareVideo, writeSubtitles } from "./mediatools.js";
 import { linkedinStatus } from "./platforms/linkedin.js";
@@ -111,7 +112,7 @@ function describeJob(j: Job) {
 
 export function createServer(store: JobStore, scheduler: Scheduler): McpServer {
   const server = new McpServer(
-    { name: "social-scheduler-mcp", version: "0.2.0" },
+    { name: "social-scheduler-mcp", version: "0.3.0" },
     {
       instructions:
         "Veröffentlicht und plant Instagram-Reels/-Stories, Facebook-Reels/-Stories, YouTube-Shorts, TikTok- und LinkedIn-Videos; " +
@@ -640,6 +641,63 @@ function registerExtraTools(server: McpServer) {
     },
   );
 
+  }
+
+
+  // ── Faceless videos (only with the operator's own TTS key) ───────────────
+  if (config.faceless.ttsApiKey) {
+    server.registerTool(
+      "create_faceless_video",
+      {
+        title: "Faceless-Video erstellen",
+        description:
+          "Erstellt ein komplettes Kurzvideo (9:16) ohne Gesicht: Claude schreibt das Skript als Szenen, eine KI-Stimme spricht es, " +
+          "pro Szene kommt ein passendes Stockvideo (Pexels), ein eigenes Medium oder ein KI-Clip, dazu eingebrannte Untertitel und optional Musik. " +
+          "Läuft im Hintergrund – Status mit video_job_status. Tipp: 4–8 Szenen à 1–2 Sätze ergeben 20–60 s. " +
+          "Pexels-Urheber (credits im Ergebnis) möglichst in der Caption nennen; KI-Stimme als KI kennzeichnen (ai_generated). " +
+          "Kosten nur über die eigenen Keys: Stimme ca. 1–2 Rappen pro Video, ai:-Szenen ca. 0.07 USD/s.",
+        inputSchema: {
+          scenes: z
+            .array(
+              z.object({
+                text: z.string().min(1).max(600).describe("Gesprochener Text dieser Szene"),
+                visual: z
+                  .string()
+                  .optional()
+                  .describe("Bild/Clip: englische Pexels-Suchbegriffe (z.B. 'city night drone'), 'media://datei' oder 'ai: <Prompt>' für einen KI-Clip. Standard: Suchbegriffe aus dem Text"),
+              }),
+            )
+            .min(1)
+            .max(20),
+          voice: z.string().optional().describe(`Stimme (Standard ${config.faceless.voice}; z.B. marin, cedar, nova, onyx, coral, sage)`),
+          voice_instructions: z.string().optional().describe("Sprechstil, z.B. 'energisch, freundlich, Hochdeutsch, eher schnell'"),
+          music: z.string().optional().describe("Hintergrundmusik: media://musik.mp3 (eigene, lizenzfreie Datei)"),
+          music_volume: z.number().min(0).max(1).optional().describe("Musiklautstärke 0–1 (Standard 0.12)"),
+          captions: z.boolean().optional().describe("Untertitel einbrennen (Standard true)"),
+          output_name: z.string().optional().describe("Dateiname (.mp4)"),
+        },
+        annotations: { readOnlyHint: false, openWorldHint: true },
+      },
+      async (a) => {
+        try {
+          const job = startFacelessJob({
+            scenes: a.scenes,
+            voice: a.voice,
+            voiceInstructions: a.voice_instructions,
+            music: a.music,
+            musicVolume: a.music_volume,
+            captions: a.captions,
+            outputName: a.output_name,
+          });
+          return json({ job_id: job.id, status: job.status, will_be_saved_as: `media://${job.outputName}`, next: "In ca. 1 Minute video_job_status aufrufen." });
+        } catch (e) {
+          return fail((e as Error).message);
+        }
+      },
+    );
+  }
+
+  if (config.faceless.ttsApiKey || config.videogen.geminiApiKey) {
   server.registerTool(
     "video_job_status",
     {

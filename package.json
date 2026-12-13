@@ -1,6 +1,6 @@
 {
   "name": "social-scheduler-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "MCP server (Claude connector) to publish and schedule Instagram, Facebook, YouTube, TikTok and LinkedIn content, with analytics, comment management, video preparation and optional AI video generation.",
   "type": "module",
   "main": "dist/index.js",

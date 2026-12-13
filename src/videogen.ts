@@ -25,6 +25,10 @@ export interface VideoJob {
   ref?: string;
   url?: string | null;
   error?: string;
+  /** e.g. progress text or Pexels credits */
+  progress?: string;
+  credits?: string[];
+  duration_s?: number;
 }
 
 const jobs = new Map<string, VideoJob>();
@@ -55,7 +59,7 @@ export interface GenerateOptions {
   outputName?: string;
 }
 
-async function geminiGenerate(o: GenerateOptions, outPath: string): Promise<void> {
+export async function geminiGenerate(o: GenerateOptions, outPath: string): Promise<void> {
   const key = config.videogen.geminiApiKey;
   if (!key) throw new Error("GEMINI_API_KEY fehlt (Google AI Studio → API-Key erstellen).");
   const input: unknown[] = [];
@@ -108,31 +112,41 @@ async function geminiGenerate(o: GenerateOptions, outPath: string): Promise<void
   throw new Error("Videoausgabe ohne Daten");
 }
 
-export function startVideoJob(o: GenerateOptions): VideoJob {
+/** Runs `worker` in the background and tracks it as a video job (shared by generate_video and create_faceless_video). */
+export function startBackgroundJob(
+  provider: string,
+  prompt: string,
+  outputName: string,
+  worker: (outPath: string, job: VideoJob) => Promise<Partial<VideoJob> | void>,
+): VideoJob {
   if (!loaded) {
     load();
     loaded = true;
   }
-  const provider = config.videogen.provider;
-  if (provider !== "gemini") throw new Error(`Unbekannter VIDEO_PROVIDER: ${provider}`);
-  if (!config.videogen.geminiApiKey) throw new Error("GEMINI_API_KEY fehlt (Google AI Studio → API-Key erstellen).");
   const id = randomUUID().slice(0, 8);
-  const outputName = safeMediaName(o.outputName ?? `ki-video-${id}.mp4`);
-  if (!outputName.endsWith(".mp4")) throw new Error("output_name muss auf .mp4 enden");
-  const job: VideoJob = { id, provider, prompt: o.prompt, status: "running", startedAt: new Date().toISOString(), outputName };
+  const name = safeMediaName(outputName.replace("{id}", id));
+  if (!name.endsWith(".mp4")) throw new Error("output_name muss auf .mp4 enden");
+  const job: VideoJob = { id, provider, prompt: prompt.slice(0, 300), status: "running", startedAt: new Date().toISOString(), outputName: name };
   jobs.set(id, job);
   persist();
   fs.mkdirSync(config.mediaDir, { recursive: true });
-  const outPath = path.join(config.mediaDir, outputName);
-  void geminiGenerate(o, outPath)
-    .then(() => {
-      Object.assign(job, { status: "done", finishedAt: new Date().toISOString(), ...outputRef(outputName) });
+  const outPath = path.join(config.mediaDir, name);
+  void worker(outPath, job)
+    .then((extra) => {
+      Object.assign(job, { status: "done", finishedAt: new Date().toISOString(), ...outputRef(name), ...(extra ?? {}) });
     })
     .catch((e: Error) => {
       Object.assign(job, { status: "failed", finishedAt: new Date().toISOString(), error: e.message });
     })
     .finally(persist);
   return job;
+}
+
+export function startVideoJob(o: GenerateOptions): VideoJob {
+  const provider = config.videogen.provider;
+  if (provider !== "gemini") throw new Error(`Unbekannter VIDEO_PROVIDER: ${provider}`);
+  if (!config.videogen.geminiApiKey) throw new Error("GEMINI_API_KEY fehlt (Google AI Studio → API-Key erstellen).");
+  return startBackgroundJob(provider, o.prompt, o.outputName ?? "ki-video-{id}.mp4", (out) => geminiGenerate(o, out));
 }
 
 export function getVideoJob(id?: string): VideoJob | VideoJob[] | undefined {
